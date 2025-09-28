@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>⚡ Smart Fence Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #141e30, #243b55); /* Dark gradient */
+      color: #fff;
+    }
+    h1 {
+      text-align: center;
+      background: #0d1b2a;
+      color: #fff;
+      margin: 0;
+      padding: 15px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+    }
+    .slideshow-container {
+      position: relative;
+      max-width: 900px;
+      margin: 30px auto;
+      background: #1b263b;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+      overflow: hidden;
+    }
+    .slide {
+      display: none;
+      padding: 40px 20px;
+      text-align: center;
+      font-size: 24px;
+      min-height: 250px;
+      background: #1b263b;  /* Solid dark panel */
+      color: #f1f1f1;
+    }
+    .active {
+      display: block;
+    }
+    .prev, .next {
+      cursor: pointer;
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 12px;
+      color: white;
+      font-weight: bold;
+      font-size: 20px;
+      background: rgba(0,0,0,0.5);
+      border-radius: 50%;
+      user-select: none;
+    }
+    .next { right: 10px; }
+    .prev { left: 10px; }
+    .logs {
+      background: #fff;
+      color: #000;
+    }
+    .logs h2 {
+      margin-top: 0;
+      color: #000;
+    }
+    .logs table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 6px;
+    }
+    th {
+      background: #eee;
+    }
+    /* Warning Banner */
+    .warning {
+      display: none;
+      text-align: center;
+      padding: 15px;
+      background: #d90429;
+      color: white;
+      font-weight: bold;
+      font-size: 20px;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink {
+      0% { opacity: 1; }
+      50% { opacity: 0.5; }
+      100% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+  <h1>⚡ Smart Fence Dashboard</h1>
+  <div id="warningBanner" class="warning">🚨 Tamper / Illegal Fence Detected!</div>
+
+  <div class="slideshow-container">
+
+    <div class="slide active" id="voltage">Voltage: -- V</div>
+    <div class="slide" id="current">Current: -- A</div>
+    <div class="slide" id="tamper">Tamper: --</div>
+    <div class="slide" id="relay">Relay: --</div>
+    <div class="slide"><canvas id="chart"></canvas></div>
+    <div class="slide logs">
+      <h2>Event Logs</h2>
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Voltage</th><th>Current</th><th>Tamper</th><th>Relay</th></tr>
+        </thead>
+        <tbody id="logTable"></tbody>
+      </table>
+    </div>
+
+    <a class="prev" onclick="plusSlides(-1)">❮</a>
+    <a class="next" onclick="plusSlides(1)">❯</a>
+  </div>
+
+  <script>
+    let slideIndex = 0;
+    const slides = document.getElementsByClassName("slide");
+
+    function showSlides(n) {
+      for (let i = 0; i < slides.length; i++) {
+        slides[i].classList.remove("active");
+      }
+      slides[n].classList.add("active");
+    }
+
+    function plusSlides(n) {
+      slideIndex = (slideIndex + n + slides.length) % slides.length;
+      showSlides(slideIndex);
+    }
+
+    // Chart
+    const ctx = document.getElementById("chart").getContext("2d");
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Voltage (V)", data: [], borderColor: "cyan", fill: false },
+          { label: "Current (A)", data: [], borderColor: "orange", fill: false }
+        ]
+      },
+      options: { responsive: true, scales: { y: { beginAtZero: true } } }
+    });
+
+    async function fetchData() {
+      try {
+        const res = await fetch("http://localhost:5000/api/events");
+        const data = await res.json();
+        if (!Array.isArray(data)) return;
+
+        const events = data.slice(-20).reverse();
+        if (events.length === 0) return;
+        const latest = events[0];
+
+        document.getElementById("voltage").innerText = `Voltage: ${latest.voltage} V`;
+        document.getElementById("current").innerText = `Current: ${latest.current} A`;
+        document.getElementById("tamper").innerText = `Tamper: ${latest.tamper ? "⚠️ Yes" : "✅ No"}`;
+        document.getElementById("relay").innerText = `Relay: ${latest.relay ? "ON" : "OFF"}`;
+
+        // Show warning banner if tamper detected
+        const warning = document.getElementById("warningBanner");
+        if (latest.tamper) {
+          warning.style.display = "block";
+        } else {
+          warning.style.display = "none";
+        }
+
+        chart.data.labels = events.map(e => new Date(e.timestamp).toLocaleTimeString()).reverse();
+        chart.data.datasets[0].data = events.map(e => e.voltage).reverse();
+        chart.data.datasets[1].data = events.map(e => e.current).reverse();
+        chart.update();
+
+        const table = document.getElementById("logTable");
+        table.innerHTML = "";
+        events.forEach(e => {
+          table.innerHTML += `
+            <tr>
+              <td>${new Date(e.timestamp).toLocaleTimeString()}</td>
+              <td>${e.voltage}</td>
+              <td>${e.current}</td>
+              <td>${e.tamper ? "Yes" : "No"}</td>
+              <td>${e.relay ? "ON" : "OFF"}</td>
+            </tr>`;
+        });
+      } catch (err) {
+        console.error("Error fetching data:", err);
+      }
+    }
+
+    setInterval(fetchData, 2000);
+    fetchData();
+  </script>
+</body>
+</html>
